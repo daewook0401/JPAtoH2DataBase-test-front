@@ -10,12 +10,22 @@ const TeamPage = () => {
   const [totalPages, setTotalPages] = useState(0);
   const [formData, setFormData] = useState({ teamName: '', description: '' });
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editFormData, setEditFormData] = useState({ teamName: '', description: '' });
+  
+  // 검색 관련 상태
+  const [searchKeyword, setSearchKeyword] = useState('');
 
-  const fetchTeams = (page = 0) => {
+  const fetchTeams = (page = 0, keyword = '') => {
     setLoading(true);
+    
     axios
-      .get(`${API_BASE_URL}/teams`, {
-        params: { page, size: 20 }
+      .get(`${API_BASE_URL}/teams/search`, {
+        params: { 
+          page, 
+          size: 20,
+          ...(keyword && { keyword })
+        }
       })
       .then((response) => {
         const pageData = response.data?.data;
@@ -44,15 +54,16 @@ const TeamPage = () => {
 
     axios
       .post(`${API_BASE_URL}/teams`, formData)
-      .then(() => {
+      .then((response) => {
+        console.log('팀 생성 성공:', response.data);
         alert('팀이 생성되었습니다.');
         setFormData({ teamName: '', description: '' });
         setShowForm(false);
         fetchTeams();
       })
       .catch((error) => {
-        console.error('팀 생성 실패:', error);
-        alert('팀 생성에 실패했습니다.');
+        console.error('팀 생성 실패:', error.response?.data || error.message);
+        alert(`팀 생성에 실패했습니다: ${error.response?.data?.message || error.message}`);
       });
   };
 
@@ -71,6 +82,38 @@ const TeamPage = () => {
     }
   };
 
+  const handleUpdateTeam = (id, updatedData) => {
+    axios
+      .put(`${API_BASE_URL}/teams/${id}`, updatedData)
+      .then(() => {
+        alert('팀 정보가 업데이트되었습니다.');
+        setEditingId(null);
+        fetchTeams();
+      })
+      .catch((error) => {
+        console.error('팀 정보 업데이트 실패:', error);
+        alert('팀 정보 업데이트에 실패했습니다.');
+      });
+  };
+
+  const startEditing = (team) => {
+    setEditingId(team.id);
+    setEditFormData({ teamName: team.teamName, description: team.description });
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditFormData({ teamName: '', description: '' });
+  };
+
+  const saveEditing = (id) => {
+    if (!editFormData.teamName.trim()) {
+      alert('팀 이름을 입력해주세요.');
+      return;
+    }
+    handleUpdateTeam(id, editFormData);
+  };
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({
@@ -79,9 +122,14 @@ const TeamPage = () => {
     }));
   };
 
+  const handleSearch = () => {
+    setCurrentPage(0);
+    fetchTeams(0, searchKeyword);
+  };
+
   const handlePageChange = (newPage) => {
     if (newPage >= 0 && newPage < totalPages) {
-      fetchTeams(newPage);
+      fetchTeams(newPage, searchKeyword);
     }
   };
 
@@ -96,6 +144,23 @@ const TeamPage = () => {
         <button onClick={() => fetchTeams()}>
           팀 조회
         </button>
+      </div>
+
+      {/* 검색 영역 */}
+      <div style={{ border: '1px solid #ccc', padding: '10px', marginBottom: '20px', borderRadius: '5px' }}>
+        <h3>검색</h3>
+        
+        <div>
+          <label>검색어 (ID, 팀이름, 설명):</label>
+          <input
+            type="text"
+            value={searchKeyword}
+            onChange={(e) => setSearchKeyword(e.target.value)}
+            placeholder="검색어를 입력하세요"
+            style={{ marginRight: '10px', padding: '5px', width: '300px' }}
+          />
+          <button onClick={handleSearch}>검색</button>
+        </div>
       </div>
 
       {showForm && (
@@ -129,21 +194,55 @@ const TeamPage = () => {
       <div>
         {loading ? (
           <p>로딩 중...</p>
-        ) : teams.length === 0 ? (
-          <p>팀이 없습니다.</p>
         ) : (
-          <div>
-            {teams.map(team => (
-              <div key={team.id}>
-                <h3>{team.teamName}</h3>
-                <button onClick={() => handleDeleteTeam(team.id)}>
-                  삭제
-                </button>
-                <p><strong>ID:</strong> {team.id}</p>
-                <p><strong>설명:</strong> {team.description || '설명 없음'}</p>
-              </div>
-            ))}
-          </div>
+          <table border="1">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>팀이름</th>
+                <th>설명</th>
+                <th>액션</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teams.map(team => (
+                <tr key={team.id}>
+                  <td>{team.id}</td>
+                  {editingId === team.id ? (
+                    <>
+                      <td>
+                        <input
+                          type="text"
+                          value={editFormData.teamName}
+                          onChange={(e) => setEditFormData({ ...editFormData, teamName: e.target.value })}
+                        />
+                      </td>
+                      <td>
+                        <textarea
+                          value={editFormData.description}
+                          onChange={(e) => setEditFormData({ ...editFormData, description: e.target.value })}
+                          rows="2"
+                        />
+                      </td>
+                      <td>
+                        <button onClick={() => saveEditing(team.id)}>저장</button>
+                        <button onClick={cancelEditing}>취소</button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td>{team.teamName}</td>
+                      <td>{team.description || '-'}</td>
+                      <td>
+                        <button onClick={() => startEditing(team)}>수정</button>
+                        <button onClick={() => handleDeleteTeam(team.id)}>삭제</button>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
 

@@ -8,17 +8,41 @@ const MemberPage = () => {
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
-  const [formData, setFormData] = useState({ name: '', email: '' });
+  const [formData, setFormData] = useState({ username: '',
+                                             email: '',
+                                             password: '',
+                                             name: '',
+                                             phoneNumber: '',
+                                             status: 'ACTIVE' });
   const [showForm, setShowForm] = useState(false);
-  const [dummyCount, setDummyCount] = useState(10);
   const [editingId, setEditingId] = useState(null);
   const [editFormData, setEditFormData] = useState({ name: '', email: '' });
   
-  const fetchMembers = (page = 0) => {
+  // 검색 관련 상태
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [selectedStatuses, setSelectedStatuses] = useState({
+    ACTIVE: true,
+    INACTIVE: false,
+    SUSPENDED: false,
+    DELETED: false
+  });
+  
+  const fetchMembers = (page = 0, keyword = '', statuses = selectedStatuses) => {
     setLoading(true);
+    
+    // 선택된 status 필터링
+    const selectedStatusList = Object.keys(statuses)
+      .filter(status => statuses[status])
+      .join(',');
+    
     axios
-      .get(`${API_BASE_URL}/members`, {
-        params: { page, size: 20 }
+      .get(`${API_BASE_URL}/members/search`, {
+        params: { 
+          page, 
+          size: 20,
+          ...(keyword && { keyword }),
+          ...(selectedStatusList && { status: selectedStatusList })
+        }
       })
       .then((response) => {
         const pageData = response.data?.data;
@@ -41,22 +65,25 @@ const MemberPage = () => {
 
   const handleCreateMember = (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.email.trim()) {
-      alert('모든 필드를 입력해주세요.');
+
+    // 필수 필드 검증
+    if (!formData.username.trim() || !formData.email.trim() || !formData.password.trim() || !formData.name.trim()) {
+      alert('필수 필드를 모두 입력해주세요.');
       return;
     }
 
     axios
       .post(`${API_BASE_URL}/members`, formData)
-      .then(() => {
+      .then((response) => {
+        console.log('멤버 생성 성공:', response.data);
         alert('멤버가 생성되었습니다.');
-        setFormData({ name: '', email: '' });
+        setFormData({ username: '', email: '', password: '', name: '', phoneNumber: '', status: 'ACTIVE' });
         setShowForm(false);
         fetchMembers();
       })
       .catch((error) => {
-        console.error('멤버 생성 실패:', error);
-        alert('멤버 생성에 실패했습니다.');
+        console.error('멤버 생성 실패:', error.response?.data || error.message);
+        alert(`멤버 생성에 실패했습니다: ${error.response?.data?.message || error.message}`);
       });
   };
 
@@ -107,19 +134,6 @@ const MemberPage = () => {
     handleUpdateMember(id, editFormData);
   };
 
-  const handleCreateDummyMembers = () => {
-    axios
-      .post(`${API_BASE_URL}/dummy-members/${dummyCount}`)
-      .then(() => {
-        alert(`${dummyCount}개의 더미 멤버가 생성되었습니다.`);
-        fetchMembers();
-      })
-      .catch((error) => {
-        console.error('더미 멤버 생성 실패:', error);
-        alert('더미 멤버 생성에 실패했습니다.');
-      });
-  };
-
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({
@@ -128,9 +142,21 @@ const MemberPage = () => {
     }));
   };
 
+  const handleStatusChange = (status) => {
+    setSelectedStatuses(prev => ({
+      ...prev,
+      [status]: !prev[status]
+    }));
+  };
+
+  const handleSearch = () => {
+    setCurrentPage(0);
+    fetchMembers(0, searchKeyword, selectedStatuses);
+  };
+
   const handlePageChange = (newPage) => {
     if (newPage >= 0 && newPage < totalPages) {
-      fetchMembers(newPage);
+      fetchMembers(newPage, searchKeyword, selectedStatuses);
     }
   };
 
@@ -145,22 +171,75 @@ const MemberPage = () => {
         <button onClick={() => fetchMembers()}>
           멤버 조회
         </button>
+      </div>
+
+      {/* 검색 영역 */}
+      <div style={{ border: '1px solid #ccc', padding: '10px', marginBottom: '20px', borderRadius: '5px' }}>
+        <h3>검색</h3>
+        
         <div>
+          <label>검색어 (ID, 이름, 이메일, 사용자명, 휴대폰):</label>
           <input
-            type="number"
-            min="1"
-            value={dummyCount}
-            onChange={(e) => setDummyCount(parseInt(e.target.value))}
-            placeholder="개수"
+            type="text"
+            value={searchKeyword}
+            onChange={(e) => setSearchKeyword(e.target.value)}
+            placeholder="검색어를 입력하세요"
+            style={{ marginRight: '10px', padding: '5px', width: '300px' }}
           />
-          <button onClick={handleCreateDummyMembers}>
-            더미 멤버 생성 ({dummyCount}개)
-          </button>
+          <button onClick={handleSearch}>검색</button>
+        </div>
+
+        <div style={{ marginTop: '10px' }}>
+          <label>상태:</label>
+          {Object.keys(selectedStatuses).map(status => (
+            <label key={status} style={{ marginRight: '15px' }}>
+              <input
+                type="checkbox"
+                checked={selectedStatuses[status]}
+                onChange={() => handleStatusChange(status)}
+              />
+              {status}
+            </label>
+          ))}
         </div>
       </div>
 
       {showForm && (
         <form onSubmit={handleCreateMember}>
+          
+          <div>
+            <label htmlFor="username">사용자 아이디:</label>
+            <input
+              id="username"
+              type="text"
+              name="username"
+              value={formData.username}
+              onChange={handleInputChange}
+              placeholder="사용자 아이디를 입력하세요"
+            />
+          </div>
+          <div>
+            <label htmlFor="password">비밀번호:</label>
+            <input
+              id="password"
+              type="text"
+              name="password"
+              value={formData.password}
+              onChange={handleInputChange}
+              placeholder="비밀번호를 입력하세요"
+            />
+          </div>
+          <div>
+            <label htmlFor="email">이메일:</label>
+            <input
+              id="email"
+              type="email"
+              name="email"
+              value={formData.email}
+              onChange={handleInputChange}
+              placeholder="이메일을 입력하세요"
+            />
+          </div>
           <div>
             <label htmlFor="name">이름:</label>
             <input
@@ -173,14 +252,14 @@ const MemberPage = () => {
             />
           </div>
           <div>
-            <label htmlFor="email">이메일:</label>
+            <label htmlFor="phoneNumber">휴대폰 번호:</label>
             <input
-              id="email"
-              type="email"
-              name="email"
-              value={formData.email}
+              id="phoneNumber"
+              type="text"
+              name="phoneNumber"
+              value={formData.phoneNumber}
               onChange={handleInputChange}
-              placeholder="이메일을 입력하세요"
+              placeholder="휴대폰 번호를 입력하세요"
             />
           </div>
           <button type="submit">생성</button>
@@ -195,8 +274,11 @@ const MemberPage = () => {
             <thead>
               <tr>
                 <th>ID</th>
+                <th>사용자명</th>
                 <th>이름</th>
                 <th>이메일</th>
+                <th>휴대폰</th>
+                <th>상태</th>
                 <th>액션</th>
               </tr>
             </thead>
@@ -204,6 +286,7 @@ const MemberPage = () => {
               {members.map(member => (
                 <tr key={member.id}>
                   <td>{member.id}</td>
+                  <td>{member.username}</td>
                   {editingId === member.id ? (
                     <>
                       <td>
@@ -220,6 +303,8 @@ const MemberPage = () => {
                           onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
                         />
                       </td>
+                      <td>-</td>
+                      <td>{member.status}</td>
                       <td>
                         <button onClick={() => saveEditing(member.id)}>저장</button>
                         <button onClick={cancelEditing}>취소</button>
@@ -229,6 +314,8 @@ const MemberPage = () => {
                     <>
                       <td>{member.name}</td>
                       <td>{member.email}</td>
+                      <td>{member.phoneNumber}</td>
+                      <td>{member.status}</td>
                       <td>
                         <button onClick={() => startEditing(member)}>수정</button>
                         <button onClick={() => handleDeleteMember(member.id)}>삭제</button>
